@@ -1,0 +1,12 @@
+# Unreal Engine
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+
+# IDEs
+.vs/
+.idea/
+
+# Generated Visual Studio solution
+*.sln

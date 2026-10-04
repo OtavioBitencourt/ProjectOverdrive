@@ -11,6 +11,7 @@
 #include "InputActionValue.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "ProjectOverdrive.h"
+#include "TimerManager.h"
 
 #define LOCTEXT_NAMESPACE "VehiclePawn"
 
@@ -59,36 +60,73 @@ void AProjectOverdrivePawn::SetupPlayerInputComponent(class UInputComponent* Pla
 
 	if (UEnhancedInputComponent* EnhancedInputComponent = Cast<UEnhancedInputComponent>(PlayerInputComponent))
 	{
-		// steering 
+		// steering
 		EnhancedInputComponent->BindAction(SteeringAction, ETriggerEvent::Triggered, this, &AProjectOverdrivePawn::Steering);
 		EnhancedInputComponent->BindAction(SteeringAction, ETriggerEvent::Completed, this, &AProjectOverdrivePawn::Steering);
 
-		// throttle 
+		// throttle
 		EnhancedInputComponent->BindAction(ThrottleAction, ETriggerEvent::Triggered, this, &AProjectOverdrivePawn::Throttle);
 		EnhancedInputComponent->BindAction(ThrottleAction, ETriggerEvent::Completed, this, &AProjectOverdrivePawn::Throttle);
 
-		// break 
+		// break
 		EnhancedInputComponent->BindAction(BrakeAction, ETriggerEvent::Triggered, this, &AProjectOverdrivePawn::Brake);
 		EnhancedInputComponent->BindAction(BrakeAction, ETriggerEvent::Started, this, &AProjectOverdrivePawn::StartBrake);
 		EnhancedInputComponent->BindAction(BrakeAction, ETriggerEvent::Completed, this, &AProjectOverdrivePawn::StopBrake);
 
-		// handbrake 
+		// H-pattern selector and clutch
+		if (bUseManualTransmission && ClutchAction && GearSelectionAction)
+		{
+			EnhancedInputComponent->BindAction(ClutchAction, ETriggerEvent::Triggered, this, &AProjectOverdrivePawn::Clutch);
+			EnhancedInputComponent->BindAction(ClutchAction, ETriggerEvent::Completed, this, &AProjectOverdrivePawn::Clutch);
+			EnhancedInputComponent->BindAction(ClutchAction, ETriggerEvent::Canceled, this, &AProjectOverdrivePawn::Clutch);
+			EnhancedInputComponent->BindAction(GearSelectionAction, ETriggerEvent::Triggered, this, &AProjectOverdrivePawn::SelectGear);
+			EnhancedInputComponent->BindAction(GearSelectionAction, ETriggerEvent::Completed, this, &AProjectOverdrivePawn::SelectGear);
+			EnhancedInputComponent->BindAction(GearSelectionAction, ETriggerEvent::Canceled, this, &AProjectOverdrivePawn::SelectGear);
+		}
+
+		// handbrake
 		EnhancedInputComponent->BindAction(HandbrakeAction, ETriggerEvent::Started, this, &AProjectOverdrivePawn::StartHandbrake);
 		EnhancedInputComponent->BindAction(HandbrakeAction, ETriggerEvent::Completed, this, &AProjectOverdrivePawn::StopHandbrake);
 
-		// look around 
+		// look around
 		EnhancedInputComponent->BindAction(LookAroundAction, ETriggerEvent::Triggered, this, &AProjectOverdrivePawn::LookAround);
 
-		// toggle camera 
+		// toggle camera
 		EnhancedInputComponent->BindAction(ToggleCameraAction, ETriggerEvent::Triggered, this, &AProjectOverdrivePawn::ToggleCamera);
 
-		// reset the vehicle 
+		// reset the vehicle
 		EnhancedInputComponent->BindAction(ResetVehicleAction, ETriggerEvent::Triggered, this, &AProjectOverdrivePawn::ResetVehicle);
 	}
 	else
 	{
 		UE_LOG(LogProjectOverdrive, Error, TEXT("'%s' Failed to find an Enhanced Input component! This template is built to use the Enhanced Input system. If you intend to use the legacy system, then you will need to update this C++ file."), *GetNameSafe(this));
 	}
+}
+
+void AProjectOverdrivePawn::BeginPlay()
+{
+	Super::BeginPlay();
+
+	if (bUseManualTransmission)
+	{
+		// Reverse-as-brake would otherwise select first/reverse without the clutch gate.
+		ChaosVehicleMovement->bReverseAsBrake = false;
+		ChaosVehicleMovement->bThrottleAsBrake = false;
+		ChaosVehicleMovement->SetUseAutomaticGears(false);
+		ChaosVehicleMovement->SetTargetGear(0, true);
+		UE_LOG(LogProjectOverdrive, Log, TEXT("MANUAL TRANSMISSION: neutral, clutch threshold %.2f"), ClutchShiftThreshold);
+	}
+
+	// set up the flipped check timer
+	GetWorld()->GetTimerManager().SetTimer(FlipCheckTimer, this, &AProjectOverdrivePawn::FlippedCheck, FlipCheckTime, true);
+}
+
+void AProjectOverdrivePawn::EndPlay(EEndPlayReason::Type EndPlayReason)
+{
+	// clear the flipped check timer
+	GetWorld()->GetTimerManager().ClearTimer(FlipCheckTimer);
+
+	Super::EndPlay(EndPlayReason);
 }
 
 void AProjectOverdrivePawn::Tick(float Delta)
@@ -122,6 +160,43 @@ void AProjectOverdrivePawn::Brake(const FInputActionValue& Value)
 {
 	// route the input
 	DoBrake(Value.Get<float>());
+}
+
+void AProjectOverdrivePawn::Clutch(const FInputActionValue& Value)
+{
+	DoClutch(Value.Get<float>());
+}
+
+void AProjectOverdrivePawn::SelectGear(const FInputActionValue& Value)
+{
+	DoSelectGear(FMath::RoundToInt(Value.Get<float>()));
+}
+
+void AProjectOverdrivePawn::DoClutch(float ClutchValue)
+{
+	ManualShiftGate.ClutchInput = FMath::Clamp(ClutchValue, 0.0f, 1.0f);
+}
+
+bool AProjectOverdrivePawn::DoSelectGear(int32 Gear)
+{
+	if (!bUseManualTransmission)
+	{
+		return false;
+	}
+	const EManualShiftResult Result = ManualShiftGate.Request(
+		Gear, ChaosVehicleMovement->TransmissionSetup.ForwardGearRatios.Num(), ClutchShiftThreshold);
+	if (Result == EManualShiftResult::Accepted)
+	{
+		ChaosVehicleMovement->SetTargetGear(Gear, true);
+		UE_LOG(LogProjectOverdrive, Log, TEXT("MANUAL SHIFT ACCEPTED: gear=%d clutch=%.3f"), Gear, ManualShiftGate.ClutchInput);
+		return true;
+	}
+	if (Result != EManualShiftResult::Unchanged)
+	{
+		UE_LOG(LogProjectOverdrive, Log, TEXT("MANUAL SHIFT REJECTED: gear=%d clutch=%.3f reason=%s"),
+			Gear, ManualShiftGate.ClutchInput, Result == EManualShiftResult::ClutchRequired ? TEXT("clutch required") : TEXT("invalid gear"));
+	}
+	return false;
 }
 
 void AProjectOverdrivePawn::StartBrake(const FInputActionValue& Value)
@@ -253,6 +328,30 @@ void AProjectOverdrivePawn::DoResetVehicle()
 
 	GetMesh()->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
 	GetMesh()->SetPhysicsLinearVelocity(FVector::ZeroVector);
+}
+
+void AProjectOverdrivePawn::FlippedCheck()
+{
+	// check the difference in angle between the mesh's up vector and world up
+	const float UpDot = FVector::DotProduct(FVector::UpVector, GetMesh()->GetUpVector());
+
+	if (UpDot < FlipCheckMinDot)
+	{
+		// is this the second time we've checked that the vehicle is still flipped?
+		if (bPreviousFlipCheck)
+		{
+			// reset the vehicle to upright
+			DoResetVehicle();
+		}
+
+		// set the flipped check flag so the next check resets the car
+		bPreviousFlipCheck = true;
+
+	} else {
+
+		// we're upright. reset the flipped check flag
+		bPreviousFlipCheck = false;
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

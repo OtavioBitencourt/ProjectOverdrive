@@ -1,6 +1,6 @@
 {
 	"FileVersion": 3,
-	"EngineAssociation": "5.6",
+	"EngineAssociation": "5.8",
 	"Category": "",
 	"Description": "",
 	"Modules": [
@@ -15,6 +15,7 @@
 		}
 	],
 	"Plugins": [
+        { "Name": "RawInput", "Enabled": true },
 		{
 			"Name": "ChaosVehiclesPlugin",
 			"Enabled": true
@@ -27,8 +28,14 @@
 			]
 		},
 		{
-			"Name": "RawInput",
-			"Enabled": true
+			"Name": "GameInputWindows",
+			"Enabled": true,
+			"SupportedTargetPlatforms": [
+				"Win64"
+			],
+			"TargetDenyList": [
+				"Server"
+			]
 		}
 	]
 }

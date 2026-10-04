@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "WheeledVehiclePawn.h"
+#include "ManualGearShiftGate.h"
 #include "ProjectOverdrivePawn.generated.h"
 
 class UCameraComponent;
@@ -57,6 +58,21 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* BrakeAction;
 
+	/** Analog clutch and signed H-pattern selection (-1 reverse, 0 neutral, 1+ forward). */
+	UPROPERTY(EditAnywhere, Category="Input|Manual Transmission")
+	TObjectPtr<UInputAction> ClutchAction;
+
+	UPROPERTY(EditAnywhere, Category="Input|Manual Transmission")
+	TObjectPtr<UInputAction> GearSelectionAction;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Vehicle|Manual Transmission")
+	bool bUseManualTransmission = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Vehicle|Manual Transmission", meta=(ClampMin="0.1", ClampMax="1.0"))
+	float ClutchShiftThreshold = 0.8f;
+
+	FManualGearShiftGate ManualShiftGate;
+
 	/** Handbrake Action */
 	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* HandbrakeAction;
@@ -76,6 +92,20 @@ protected:
 	/** Keeps track of which camera is active */
 	bool bFrontCameraActive = false;
 
+	/** Keeps track of whether the car is flipped. If this is true for two flip checks, resets the vehicle automatically */
+	bool bPreviousFlipCheck = false;
+
+	/** Time between automatic flip checks */
+	UPROPERTY(EditAnywhere, Category="Flip Check", meta = (Units = "s"))
+	float FlipCheckTime = 3.0f;
+
+	/** Minimum dot product value for the vehicle's up direction that we still consider upright */
+	UPROPERTY(EditAnywhere, Category="Flip Check")
+	float FlipCheckMinDot = -0.2f;
+
+	/** Flip check timer */
+	FTimerHandle FlipCheckTimer;
+
 public:
 	AProjectOverdrivePawn();
 
@@ -87,6 +117,13 @@ public:
 
 	// Begin Actor interface
 
+	/** Initialization */
+	virtual void BeginPlay() override;
+
+	/** Cleanup */
+	virtual void EndPlay(EEndPlayReason::Type EndPlayReason) override;
+
+	/** Update */
 	virtual void Tick(float Delta) override;
 
 	// End Actor interface
@@ -101,6 +138,8 @@ protected:
 
 	/** Handles brake input */
 	void Brake(const FInputActionValue& Value);
+	void Clutch(const FInputActionValue& Value);
+	void SelectGear(const FInputActionValue& Value);
 
 	/** Handles brake start/stop inputs */
 	void StartBrake(const FInputActionValue& Value);
@@ -124,6 +163,13 @@ public:
 	/** Handle steering input by input actions or mobile interface */
 	UFUNCTION(BlueprintCallable, Category="Input")
 	void DoSteering(float SteeringValue);
+
+	UFUNCTION(BlueprintCallable, Category="Input|Manual Transmission")
+	void DoClutch(float ClutchValue);
+
+	/** Returns true only when a new selector position is accepted with clutch depressed. */
+	UFUNCTION(BlueprintCallable, Category="Input|Manual Transmission")
+	bool DoSelectGear(int32 Gear);
 
 	/** Handle throttle input by input actions or mobile interface */
 	UFUNCTION(BlueprintCallable, Category="Input")
@@ -166,6 +212,10 @@ protected:
 	/** Called when the brake lights are turned on or off */
 	UFUNCTION(BlueprintImplementableEvent, Category="Vehicle")
 	void BrakeLights(bool bBraking);
+
+	/** Checks if the car is flipped upside down and automatically resets it */
+	UFUNCTION()
+	void FlippedCheck();
 
 public:
 	/** Returns the front spring arm subobject */

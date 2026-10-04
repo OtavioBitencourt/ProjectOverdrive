@@ -24,7 +24,7 @@ public class ProjectOverdrive : ModuleRules
 			"ProjectOverdrive",
 			"ProjectOverdrive/SportsCar",
 			"ProjectOverdrive/OffroadCar",
-			"ProjectOverdrive/Variant_Offroad",
+			"ProjectOverdrive/Variant_OffRoad",
 			"ProjectOverdrive/Variant_TimeTrial",
 			"ProjectOverdrive/Variant_TimeTrial/UI"
 		});

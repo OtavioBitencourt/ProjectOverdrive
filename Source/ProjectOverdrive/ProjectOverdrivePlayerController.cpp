@@ -15,11 +15,46 @@
 void AProjectOverdrivePlayerController::BeginPlay()
 {
 	Super::BeginPlay();
-	
+
+	// ensure we're attached to the vehicle pawn so that World Partition streaming works correctly
+	bAttachToPawn = true;
+}
+
+void AProjectOverdrivePlayerController::SetupInputComponent()
+{
+	Super::SetupInputComponent();
+
+	// only add IMCs for local player controllers
+	if (IsLocalPlayerController())
+	{
+		// Add Input Mapping Contexts
+		if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer()))
+		{
+			for (UInputMappingContext* CurrentContext : DefaultMappingContexts)
+			{
+				Subsystem->AddMappingContext(CurrentContext, 0);
+			}
+
+			// only add these IMCs if we're not using mobile touch input
+			if (!ShouldUseTouchControls())
+			{
+				for (UInputMappingContext* CurrentContext : MobileExcludedMappingContexts)
+				{
+					Subsystem->AddMappingContext(CurrentContext, 0);
+				}
+			}
+
+			if (bUseSteeringWheelControls)
+			{
+				Subsystem->AddMappingContext(SteeringWheelInputMappingContext, 0);
+			}
+		}
+	}
+
 	// only spawn UI on local player controllers
 	if (IsLocalPlayerController())
 	{
-		if (SVirtualJoystick::ShouldDisplayTouchInterface())
+		if (ShouldUseTouchControls())
 		{
 			// spawn the mobile controls widget
 			MobileControlsWidget = CreateWidget<UUserWidget>(this, MobileControlsWidgetClass);
@@ -35,46 +70,19 @@ void AProjectOverdrivePlayerController::BeginPlay()
 
 			}
 		}
-		
+
 
 		// spawn the UI widget and add it to the viewport
 		VehicleUI = CreateWidget<UProjectOverdriveUI>(this, VehicleUIClass);
 
 		if (VehicleUI)
 		{
-			VehicleUI->AddToViewport();
+			VehicleUI->AddToPlayerScreen(0);
 
 		} else {
 
 			UE_LOG(LogProjectOverdrive, Error, TEXT("Could not spawn vehicle UI widget."));
 
-		}
-	}
-}
-
-void AProjectOverdrivePlayerController::SetupInputComponent()
-{
-	Super::SetupInputComponent();
-	
-	// only add IMCs for local player controllers
-	if (IsLocalPlayerController())
-	{
-		// Add Input Mapping Contexts
-		if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer()))
-		{
-			for (UInputMappingContext* CurrentContext : DefaultMappingContexts)
-			{
-				Subsystem->AddMappingContext(CurrentContext, 0);
-			}
-
-			// only add these IMCs if we're not using mobile touch input
-			if (!SVirtualJoystick::ShouldDisplayTouchInterface())
-			{
-				for (UInputMappingContext* CurrentContext : MobileExcludedMappingContexts)
-				{
-					Subsystem->AddMappingContext(CurrentContext, 0);
-				}
-			}
 		}
 	}
 }
@@ -118,4 +126,10 @@ void AProjectOverdrivePlayerController::OnPawnDestroyed(AActor* DestroyedPawn)
 			Possess(RespawnedVehicle);
 		}
 	}
+}
+
+bool AProjectOverdrivePlayerController::ShouldUseTouchControls() const
+{
+	// are we on a mobile platform? Should we force touch?
+	return SVirtualJoystick::ShouldDisplayTouchInterface() || bForceTouchControls;
 }

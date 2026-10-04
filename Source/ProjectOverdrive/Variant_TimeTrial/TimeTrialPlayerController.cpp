@@ -21,11 +21,43 @@
 void ATimeTrialPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
+}
+
+void ATimeTrialPlayerController::SetupInputComponent()
+{
+	Super::SetupInputComponent();
+
+	// only add IMCs for local player controllers
+	if (IsLocalPlayerController())
+	{
+		// Add Input Mapping Contexts
+		if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer()))
+		{
+			for (UInputMappingContext* CurrentContext : DefaultMappingContexts)
+			{
+				Subsystem->AddMappingContext(CurrentContext, 0);
+			}
+
+			// only add these IMCs if we're not using mobile touch input
+			if (!ShouldUseTouchControls())
+			{
+				for (UInputMappingContext* CurrentContext : MobileExcludedMappingContexts)
+				{
+					Subsystem->AddMappingContext(CurrentContext, 0);
+				}
+			}
+
+			if (bUseSteeringWheelControls)
+			{
+				Subsystem->AddMappingContext(SteeringWheelInputMappingContext, 0);
+			}
+		}
+	}
 
 	// only spawn UI on local player controllers
 	if (IsLocalPlayerController())
 	{
-		if (SVirtualJoystick::ShouldDisplayTouchInterface())
+		if (ShouldUseTouchControls())
 		{
 			// spawn the mobile controls widget
 			MobileControlsWidget = CreateWidget<UUserWidget>(this, MobileControlsWidgetClass);
@@ -47,7 +79,7 @@ void ATimeTrialPlayerController::BeginPlay()
 
 		if (UIWidget)
 		{
-			UIWidget->AddToViewport(0);
+			UIWidget->AddToPlayerScreen(0);
 
 			// subscribe to the race start delegate
 			UIWidget->OnRaceStart.AddDynamic(this, &ATimeTrialPlayerController::StartRace);
@@ -64,40 +96,12 @@ void ATimeTrialPlayerController::BeginPlay()
 
 		if (VehicleUI)
 		{
-			VehicleUI->AddToViewport(0);
+			VehicleUI->AddToPlayerScreen(0);
 
 		} else {
 
 			UE_LOG(LogProjectOverdrive, Error, TEXT("Could not spawn vehicle UI widget."));
 
-		}
-	}
-
-}
-
-void ATimeTrialPlayerController::SetupInputComponent()
-{
-	Super::SetupInputComponent();
-
-	// only add IMCs for local player controllers
-	if (IsLocalPlayerController())
-	{
-		// Add Input Mapping Contexts
-		if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer()))
-		{
-			for (UInputMappingContext* CurrentContext : DefaultMappingContexts)
-			{
-				Subsystem->AddMappingContext(CurrentContext, 0);
-			}
-
-			// only add these IMCs if we're not using mobile touch input
-			if (!SVirtualJoystick::ShouldDisplayTouchInterface())
-			{
-				for (UInputMappingContext* CurrentContext : MobileExcludedMappingContexts)
-				{
-					Subsystem->AddMappingContext(CurrentContext, 0);
-				}
-			}
 		}
 	}
 }
@@ -146,7 +150,10 @@ void ATimeTrialPlayerController::StartRace()
 	IncrementLapCount();
 
 	// enable input on the pawn
-	GetPawn()->EnableInput(this);
+	if (GetPawn())
+	{
+		GetPawn()->EnableInput(this);
+	}
 }
 
 void ATimeTrialPlayerController::IncrementLapCount()
@@ -185,4 +192,10 @@ void ATimeTrialPlayerController::OnPawnDestroyed(AActor* DestroyedPawn)
 			Possess(RespawnedVehicle);
 		}
 	}
+}
+
+bool ATimeTrialPlayerController::ShouldUseTouchControls() const
+{
+	// are we on a mobile platform? Should we force touch?
+	return SVirtualJoystick::ShouldDisplayTouchInterface() || bForceTouchControls;
 }

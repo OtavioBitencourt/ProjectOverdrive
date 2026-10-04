@@ -15,7 +15,7 @@ class AProjectOverdrivePawn;
 /**
  *  A simple PlayerController for a Time Trial racing game
  */
-UCLASS(abstract)
+UCLASS(abstract, Config="Game")
 class ATimeTrialPlayerController : public APlayerController
 {
 	GENERATED_BODY()
@@ -35,7 +35,12 @@ protected:
 	TSubclassOf<UUserWidget> MobileControlsWidgetClass;
 
 	/** Pointer to the mobile controls widget */
+	UPROPERTY()
 	TObjectPtr<UUserWidget> MobileControlsWidget;
+
+	/** If true, the player will use UMG touch controls even if not playing on mobile platforms */
+	UPROPERTY(EditAnywhere, Config, Category = "Input|Touch Controls")
+	bool bForceTouchControls = false;
 
 	/** If true, the optional steering wheel input mapping context will be registered */
 	UPROPERTY(EditAnywhere, Category = "Input|Steering Wheel Controls")
@@ -52,6 +57,7 @@ protected:
 	TSubclassOf<UTimeTrialUI> UIWidgetClass;
 
 	/** Pointer to the UI Widget */
+	UPROPERTY()
 	TObjectPtr<UTimeTrialUI> UIWidget;
 
 	/** Type of the UI to spawn */
@@ -59,6 +65,7 @@ protected:
 	TSubclassOf<UProjectOverdriveUI> VehicleUIClass;
 
 	/** Pointer to the UI widget */
+	UPROPERTY()
 	TObjectPtr<UProjectOverdriveUI> VehicleUI;
 
 	/** Next track gate the car should pass */
@@ -113,4 +120,7 @@ protected:
 	/** Handles pawn destruction and respawning */
 	UFUNCTION()
 	void OnPawnDestroyed(AActor* DestroyedPawn);
+
+	/** Returns true if the player should use UMG touch controls */
+	bool ShouldUseTouchControls() const;
 };
